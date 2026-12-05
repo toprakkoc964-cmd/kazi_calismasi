@@ -63,6 +63,7 @@ export default function StudyDeck() {
   const [historyInitialFilter, setHistoryInitialFilter] =
     useState<HistoryFilter>("tumu");
   const [aiConfigured, setAiConfigured] = useState(false);
+  const [apiLocked, setApiLocked] = useState(false);
   const [aiModelHint, setAiModelHint] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
   const [prefetchingAi, setPrefetchingAi] = useState(false);
@@ -126,8 +127,9 @@ export default function StudyDeck() {
 
     fetch("/api/status")
       .then((r) => r.json())
-      .then((d: { aiConfigured?: boolean; modelHint?: string | null }) => {
+      .then((d: { aiConfigured?: boolean; apiLocked?: boolean; modelHint?: string | null }) => {
         setAiConfigured(Boolean(d.aiConfigured));
+        setApiLocked(Boolean(d.apiLocked));
         setAiModelHint(d.modelHint || null);
       })
       .catch(() => {});
@@ -267,7 +269,14 @@ export default function StudyDeck() {
       });
 
       if (!res.ok) {
-        const err = (await res.json().catch(() => ({}))) as { message?: string };
+        const err = (await res.json().catch(() => ({}))) as {
+          error?: string;
+          message?: string;
+        };
+        if (err.error === "API_LOCKED") {
+          setApiLocked(true);
+          setAiConfigured(false);
+        }
         throw new Error(err.message || "Benzersiz AI kart paketi üretilemedi.");
       }
 
@@ -340,7 +349,9 @@ export default function StudyDeck() {
     async (override?: { focus?: string; mode?: StudyMode; topic?: TopicId }) => {
       if (!aiConfigured) {
         setStatusMessage(
-          "Benzersiz sınırsız AI soru üretimi için `.env.local` (veya Vercel Environment Variables) içine AI_API_KEY eklemen yeterli. Şimdilik hazır müfredat test ve kartlarıyla çalışabilirsin."
+          apiLocked
+            ? "Güvenlik limiti: 3 farklı IP tespit edildiği için AI API kapatıldı."
+            : "Benzersiz sınırsız AI soru üretimi için `.env.local` (veya Vercel Environment Variables) içine AI_API_KEY eklemen yeterli. Şimdilik hazır müfredat test ve kartlarıyla çalışabilirsin."
         );
         return;
       }
@@ -381,7 +392,7 @@ export default function StudyDeck() {
         setGenerating(false);
       }
     },
-    [aiConfigured, requestUniqueBatch, customFocus, studyMode, selectedTopic]
+    [aiConfigured, apiLocked, requestUniqueBatch, customFocus, studyMode, selectedTopic]
   );
 
   // Sola kaydır = Yeni Kart (Next)
@@ -641,15 +652,25 @@ export default function StudyDeck() {
                 <span className="text-ink/25">•</span>
                 <span
                   className={`inline-flex items-center gap-1 font-semibold ${
-                    aiConfigured ? "text-olive" : "text-bronze"
+                    apiLocked
+                      ? "text-red-600"
+                      : aiConfigured
+                      ? "text-olive"
+                      : "text-bronze"
                   }`}
                 >
                   <span
                     className={`h-1.5 w-1.5 rounded-full ${
-                      aiConfigured ? "bg-olive" : "bg-bronze"
+                      apiLocked
+                        ? "bg-red-600"
+                        : aiConfigured
+                        ? "bg-olive"
+                        : "bg-bronze"
                     }`}
                   />
-                  {aiConfigured
+                  {apiLocked
+                    ? "API Kilitli"
+                    : aiConfigured
                     ? prefetchingAi
                       ? "AI yeni sorular hazırlıyor..."
                       : `AI Canlı (${scoreSummary.aiCount} özel kart)`

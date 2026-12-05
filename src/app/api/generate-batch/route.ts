@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { buildBatchUserPrompt, EXAM_SYSTEM_PROMPT } from "@/lib/exam-syllabus";
+import { checkAndRecordIp } from "@/lib/ip-guard";
 import { resolveArchaeologyImage } from "@/lib/museum-images";
 import { CardType, StudyCard, TopicId } from "@/types/card";
 
@@ -129,6 +130,18 @@ function normalizeCard(
 }
 
 export async function POST(req: NextRequest) {
+  const guard = await checkAndRecordIp(req);
+  if (!guard.allowed) {
+    return NextResponse.json(
+      {
+        error: "API_LOCKED",
+        message:
+          "Güvenlik limiti aşıldı (farklı IP sınırı). API erişimi otomatik olarak kapatıldı.",
+      },
+      { status: 403 }
+    );
+  }
+
   const apiKey = process.env.AI_API_KEY?.trim();
   const baseUrl = (process.env.AI_BASE_URL || "https://api.deploy.com/api/v1")
     .trim()
