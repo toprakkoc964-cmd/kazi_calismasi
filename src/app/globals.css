@@ -1,0 +1,27 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    overscroll-behavior-x: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Subtle archival dot-grid texture for museum field notebook feel */
+.bg-archival {
+  background-color: #f7f3eb;
+  background-image: radial-gradient(rgba(156, 120, 56, 0.14) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* Hide scrollbar on horizontal pill strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
