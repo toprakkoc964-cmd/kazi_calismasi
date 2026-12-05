@@ -66,13 +66,10 @@ export default function StudyDeck() {
   const [apiLocked, setApiLocked] = useState(false);
   const [aiModelHint, setAiModelHint] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
-  const [prefetchingAi, setPrefetchingAi] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [loadingImages, setLoadingImages] = useState<Record<string, boolean>>({});
   const [hydrated, setHydrated] = useState(false);
 
-  const prefetchingRef = useRef(false);
-  const initialAiTriggeredRef = useRef(false);
   const imageFetchedRef = useRef<Set<string>>(new Set());
 
   // Swipe gesture state
@@ -289,60 +286,8 @@ export default function StudyDeck() {
     [selectedTopic, studyMode, customFocus, cards]
   );
 
-  // When AI_API_KEY is active, generate a fresh unique batch RIGHT AWAY on startup
-  // (putting fresh unique AI questions right into the active stream!)
-  useEffect(() => {
-    if (!aiConfigured || !hydrated || initialAiTriggeredRef.current) return;
-    const hasAiCardsAlready = cards.some((c) => c.generatedBy === "ai");
-    if (hasAiCardsAlready) {
-      initialAiTriggeredRef.current = true;
-      return;
-    }
-
-    initialAiTriggeredRef.current = true;
-    prefetchingRef.current = true;
-    setPrefetchingAi(true);
-    requestUniqueBatch({ count: 4, mode: studyMode, topic: selectedTopic })
-      .then((newCards) => {
-        // Insert freshly generated unique AI cards right after current card so next swipe is live AI!
-        setCards((prev) => {
-          const insertAt = Math.min(prev.length, 1);
-          return [...prev.slice(0, insertAt), ...newCards, ...prev.slice(insertAt)];
-        });
-      })
-      .catch(() => {})
-      .finally(() => {
-        prefetchingRef.current = false;
-        setPrefetchingAi(false);
-      });
-  }, [aiConfigured, hydrated, cards, requestUniqueBatch, studyMode, selectedTopic]);
-
-  // Continuously prefetch the next batch of 4 unique AI cards before reaching the end
-  useEffect(() => {
-    if (!aiConfigured || !hydrated || prefetchingRef.current) return;
-    const remaining = visibleCards.length - 1 - safeIndex;
-    if (remaining <= 2) {
-      prefetchingRef.current = true;
-      setPrefetchingAi(true);
-      requestUniqueBatch({ count: 4, mode: studyMode, topic: selectedTopic })
-        .then((newCards) => {
-          setCards((prev) => [...prev, ...newCards]);
-        })
-        .catch(() => {})
-        .finally(() => {
-          prefetchingRef.current = false;
-          setPrefetchingAi(false);
-        });
-    }
-  }, [
-    aiConfigured,
-    hydrated,
-    visibleCards.length,
-    safeIndex,
-    requestUniqueBatch,
-    studyMode,
-    selectedTopic,
-  ]);
+  // AI cards are generated cleanly on demand (button click or swiping past the last card)
+  // so background calls never trigger rate-limits or waste API credits while browsing tabs.
 
   // Explicit "4 Benzersiz Yeni Kart/Soru Üret" action (jumps immediately to first newly generated card!)
   const generateFreshBatchNow = useCallback(
@@ -615,7 +560,6 @@ export default function StudyDeck() {
     setCurrentIndex(0);
     setStudyMode("karisik");
     setSelectedTopic("tumu");
-    initialAiTriggeredRef.current = false;
     localStorage.removeItem(STORAGE_CARDS_KEY);
     localStorage.removeItem(STORAGE_INTERACTIONS_KEY);
     localStorage.removeItem(STORAGE_INDEX_KEY);
@@ -671,9 +615,7 @@ export default function StudyDeck() {
                   {apiLocked
                     ? "API Kilitli"
                     : aiConfigured
-                    ? prefetchingAi
-                      ? "AI yeni sorular hazırlıyor..."
-                      : `AI Canlı (${scoreSummary.aiCount} özel kart)`
+                    ? `AI Canlı (${scoreSummary.aiCount} özel kart)`
                     : "Hazır Müfredat"}
                 </span>
               </div>

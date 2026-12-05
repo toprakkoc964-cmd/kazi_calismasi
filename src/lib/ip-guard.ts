@@ -215,9 +215,9 @@ export async function guardAiEndpoint(req: NextRequest): Promise<AiAccessResult>
   }
 
   const ip = extractClientIp(req);
-  const cooldownSec = envInt("AI_COOLDOWN_SECONDS", 8, 1);
-  const maxPer10Min = envInt("AI_MAX_PER_10MIN", 6, 1);
-  const maxPerDay = envInt("AI_MAX_PER_DAY", 40, 1);
+  const cooldownSec = envInt("AI_COOLDOWN_SECONDS", 3, 1);
+  const maxPer10Min = envInt("AI_MAX_PER_10MIN", 15, 1);
+  const maxPerDay = envInt("AI_MAX_PER_DAY", 50, 1);
 
   const redisUrl = process.env.UPSTASH_REDIS_REST_URL?.trim();
   const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
