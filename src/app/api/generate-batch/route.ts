@@ -3,6 +3,7 @@ import { callChatCompletion, getAiConfig } from "@/lib/ai-client";
 import { buildBatchUserPrompt, EXAM_SYSTEM_PROMPT } from "@/lib/exam-syllabus";
 import { guardAiEndpoint } from "@/lib/ip-guard";
 import { resolveArchaeologyImage } from "@/lib/museum-images";
+import { getSharedCards, saveSharedCards } from "@/lib/shared-cards";
 import { CardType, StudyCard, TopicId } from "@/types/card";
 
 export const maxDuration = 60;
@@ -166,11 +167,19 @@ export async function POST(req: NextRequest) {
   const seenTitles = Array.isArray(body.seenTitles) ? body.seenTitles.slice(-60) : [];
   const customFocus = typeof body.customFocus === "string" ? body.customFocus.slice(0, 200) : "";
 
+  const sharedExisting = await getSharedCards();
+  const mergedSeen = Array.from(
+    new Set([
+      ...seenTitles,
+      ...sharedExisting.cards.map((c) => c.title).slice(0, 50),
+    ])
+  ).slice(-60);
+
   const userPrompt = buildBatchUserPrompt({
     count,
     topic,
     mode,
-    seenTitles,
+    seenTitles: mergedSeen,
     customFocus,
   });
 
@@ -224,12 +233,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Resolve the first card's image immediately so the first new card appears with its visual ready;
-    // the rest will hydrate lazily on the client for ultra-fast perceived speed.
-    const first = normalizedCards[0];
-    if (first.imageQuery) {
-      first.image = await resolveArchaeologyImage(first.imageQuery, first.imageSource);
-    }
+    // Resolve images for the batch in parallel so every visitor sees complete cards
+    await Promise.all(
+      normalizedCards.map(async (c) => {
+        if (c.imageQuery && c.image === undefined) {
+          c.image = await resolveArchaeologyImage(c.imageQuery, c.imageSource);
+        }
+      })
+    );
+
+    // Save to shared pool so all visitors/devices immediately see these cards!
+    await saveSharedCards(normalizedCards);
 
     return NextResponse.json({ cards: normalizedCards });
   } catch (err) {

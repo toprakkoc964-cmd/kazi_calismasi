@@ -99,8 +99,16 @@ export async function checkAndRecordIp(req: NextRequest): Promise<IpGuardResult>
   const threshold = envInt("LOCK_AT_UNIQUE_IPS", 3, 1);
   const ip = extractClientIp(req);
 
-  const redisUrl = process.env.UPSTASH_REDIS_REST_URL?.trim();
-  const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  const redisUrl = (
+    process.env.UPSTASH_REDIS_REST_URL ||
+    process.env.KV_REST_API_URL ||
+    ""
+  ).trim();
+  const redisToken = (
+    process.env.UPSTASH_REDIS_REST_TOKEN ||
+    process.env.KV_REST_API_TOKEN ||
+    ""
+  ).trim();
 
   if (redisUrl && redisToken) {
     try {
@@ -219,8 +227,16 @@ export async function guardAiEndpoint(req: NextRequest): Promise<AiAccessResult>
   const maxPer10Min = envInt("AI_MAX_PER_10MIN", 15, 1);
   const maxPerDay = envInt("AI_MAX_PER_DAY", 50, 1);
 
-  const redisUrl = process.env.UPSTASH_REDIS_REST_URL?.trim();
-  const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+  const redisUrl = (
+    process.env.UPSTASH_REDIS_REST_URL ||
+    process.env.KV_REST_API_URL ||
+    ""
+  ).trim();
+  const redisToken = (
+    process.env.UPSTASH_REDIS_REST_TOKEN ||
+    process.env.KV_REST_API_TOKEN ||
+    ""
+  ).trim();
 
   // Persistent Redis rate limiting when Upstash is configured
   if (redisUrl && redisToken) {

@@ -3,6 +3,7 @@ import { callChatCompletion, getAiConfig } from "@/lib/ai-client";
 import { buildCardUserPrompt, EXAM_SYSTEM_PROMPT } from "@/lib/exam-syllabus";
 import { guardAiEndpoint } from "@/lib/ip-guard";
 import { fetchMetArtifact, resolveArchaeologyImage } from "@/lib/museum-images";
+import { saveSharedCards } from "@/lib/shared-cards";
 import { CardType, StudyCard, TopicId } from "@/types/card";
 
 export const maxDuration = 60;
@@ -218,6 +219,8 @@ export async function POST(req: NextRequest) {
       generatedBy: "ai",
       createdAt: Date.now(),
     };
+
+    await saveSharedCards([card]);
 
     return NextResponse.json({ card });
   } catch (err) {

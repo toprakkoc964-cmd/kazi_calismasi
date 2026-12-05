@@ -130,6 +130,27 @@ export default function StudyDeck() {
         setAiModelHint(d.modelHint || null);
       })
       .catch(() => {});
+
+    // Sync shared AI cards created by any device so everyone sees the same deck
+    fetch("/api/cards")
+      .then((r) => r.json())
+      .then((d: { cards?: StudyCard[] }) => {
+        if (!Array.isArray(d.cards) || d.cards.length === 0) return;
+        setCards((prev) => {
+          const map = new Map<string, StudyCard>();
+          // Put shared AI cards first (newest first) so visitors see newly generated cards right away
+          for (const sc of d.cards!) {
+            map.set(sc.id, sc);
+          }
+          for (const pc of prev) {
+            if (!map.has(pc.id)) {
+              map.set(pc.id, pc);
+            }
+          }
+          return Array.from(map.values());
+        });
+      })
+      .catch(() => {});
   }, []);
 
   // Filtered view of cards according to BOTH studyMode AND selectedTopic
@@ -315,7 +336,9 @@ export default function StudyDeck() {
         });
 
         setCards((prev) => {
-          const updated = [...prev, ...newCards];
+          const existingIds = new Set(prev.map((c) => c.id));
+          const uniqueNew = newCards.filter((c) => !existingIds.has(c.id));
+          const updated = [...uniqueNew, ...prev];
           const nextVisible = updated.filter((c) => {
             const mOk = modeToUse === "karisik" ? true : c.type === modeToUse;
             const tOk = topicToUse === "tumu" ? true : c.topic === topicToUse;
