@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { callChatCompletion, getAiConfig } from "@/lib/ai-client";
 import { EXAM_SYSTEM_PROMPT } from "@/lib/exam-syllabus";
-import { checkAndRecordIp } from "@/lib/ip-guard";
+import { guardAiEndpoint } from "@/lib/ip-guard";
+
+export const maxDuration = 60;
 
 interface EvaluateRequest {
   cardTitle: string;
@@ -11,28 +14,18 @@ interface EvaluateRequest {
 }
 
 export async function POST(req: NextRequest) {
-  const guard = await checkAndRecordIp(req);
-  if (!guard.allowed) {
+  const access = await guardAiEndpoint(req);
+  if (!access.allowed) {
     return NextResponse.json(
-      {
-        error: "API_LOCKED",
-        message: "Güvenlik limiti aşıldı. API erişimi kapatıldı.",
-      },
-      { status: 403 }
+      { error: access.errorCode, message: access.message },
+      { status: access.status }
     );
   }
 
-  const apiKey = process.env.AI_API_KEY?.trim();
-  const baseUrl = (process.env.AI_BASE_URL || "https://api.deploy.com/api/v1")
-    .trim()
-    .replace(/\/$/, "");
-  const model = (process.env.AI_MODEL || "gpt-4o-mini").trim();
-
-  if (!apiKey || apiKey === "your-api-key-here") {
-    return NextResponse.json(
-      { error: "AI_NOT_CONFIGURED" },
-      { status: 503 }
-    );
+  const { isConfigured } = getAiConfig();
+  if (!isConfigured) {
+    access.release();
+    return NextResponse.json({ error: "AI_NOT_CONFIGURED" }, { status: 503 });
   }
 
   try {
@@ -62,30 +55,18 @@ Bir Milli Saraylar sınav komisyonu üyesi gibi yapıcı, cesaretlendirici ama n
   "summary": "<2 cümlelik genel komisyon geri bildirimi>"
 }`;
 
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.4,
-        messages: [
-          { role: "system", content: EXAM_SYSTEM_PROMPT },
-          { role: "user", content: prompt },
-        ],
-      }),
+    const aiResult = await callChatCompletion({
+      systemPrompt: EXAM_SYSTEM_PROMPT,
+      userPrompt: prompt,
+      temperature: 0.4,
+      timeoutMs: 25000,
     });
 
-    if (!res.ok) {
+    if (!aiResult.ok || !aiResult.content) {
       return NextResponse.json({ error: "AI_UPSTREAM_ERROR" }, { status: 502 });
     }
 
-    const data = (await res.json()) as {
-      choices?: { message?: { content?: string } }[];
-    };
-    const raw = (data.choices?.[0]?.message?.content || "")
+    const raw = aiResult.content
       .trim()
       .replace(/^```(?:json)?/i, "")
       .replace(/```$/i, "")
@@ -108,5 +89,7 @@ Bir Milli Saraylar sınav komisyonu üyesi gibi yapıcı, cesaretlendirici ama n
     });
   } catch {
     return NextResponse.json({ error: "EVAL_FAILED" }, { status: 500 });
+  } finally {
+    access.release();
   }
 }

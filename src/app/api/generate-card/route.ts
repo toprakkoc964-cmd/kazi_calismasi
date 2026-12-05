@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { callChatCompletion, getAiConfig } from "@/lib/ai-client";
 import { buildCardUserPrompt, EXAM_SYSTEM_PROMPT } from "@/lib/exam-syllabus";
-import { checkAndRecordIp } from "@/lib/ip-guard";
+import { guardAiEndpoint } from "@/lib/ip-guard";
 import { fetchMetArtifact, resolveArchaeologyImage } from "@/lib/museum-images";
 import { CardType, StudyCard, TopicId } from "@/types/card";
+
+export const maxDuration = 60;
 
 interface GenerateRequest {
   topic?: TopicId;
@@ -38,25 +41,17 @@ function extractJsonObject(raw: string): Record<string, unknown> | null {
 }
 
 export async function POST(req: NextRequest) {
-  const guard = await checkAndRecordIp(req);
-  if (!guard.allowed) {
+  const access = await guardAiEndpoint(req);
+  if (!access.allowed) {
     return NextResponse.json(
-      {
-        error: "API_LOCKED",
-        message:
-          "Güvenlik limiti aşıldı (farklı IP sınırı). API erişimi otomatik olarak kapatıldı.",
-      },
-      { status: 403 }
+      { error: access.errorCode, message: access.message },
+      { status: access.status }
     );
   }
 
-  const apiKey = process.env.AI_API_KEY?.trim();
-  const baseUrl = (process.env.AI_BASE_URL || "https://api.deploy.com/api/v1")
-    .trim()
-    .replace(/\/$/, "");
-  const model = (process.env.AI_MODEL || "gpt-4o-mini").trim();
-
-  if (!apiKey || apiKey === "your-api-key-here") {
+  const { isConfigured } = getAiConfig();
+  if (!isConfigured) {
+    access.release();
     return NextResponse.json(
       {
         error: "AI_NOT_CONFIGURED",
@@ -109,52 +104,25 @@ export async function POST(req: NextRequest) {
   });
 
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 25000);
-
-    const aiRes = await fetch(`${baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.75,
-        messages: [
-          { role: "system", content: EXAM_SYSTEM_PROMPT },
-          { role: "user", content: userPrompt },
-        ],
-      }),
-      signal: controller.signal,
+    const aiResult = await callChatCompletion({
+      systemPrompt: EXAM_SYSTEM_PROMPT,
+      userPrompt,
+      temperature: 0.75,
+      timeoutMs: 25000,
     });
 
-    clearTimeout(timeout);
-
-    if (!aiRes.ok) {
-      const errText = await aiRes.text().catch(() => "");
-      console.error("AI upstream error:", aiRes.status, errText.slice(0, 300));
+    if (!aiResult.ok || !aiResult.content) {
       return NextResponse.json(
         {
           error: "AI_UPSTREAM_ERROR",
-          status: aiRes.status,
-          message: "Yapay zekâ servisinden yanıt alınamadı. Model adı veya API ayarlarını kontrol et.",
+          status: aiResult.status,
+          message: `Yapay zekâ servisinden yanıt alınamadı (${aiResult.errorDetail || "bağlantı hatası"}).`,
         },
         { status: 502 }
       );
     }
 
-    const aiJson = (await aiRes.json()) as {
-      choices?: { message?: { content?: string } }[];
-    };
-    const content = aiJson.choices?.[0]?.message?.content;
-
-    if (!content) {
-      return NextResponse.json(
-        { error: "AI_EMPTY_RESPONSE", message: "Boş yanıt döndü." },
-        { status: 502 }
-      );
-    }
+    const content = aiResult.content;
 
     const parsed = extractJsonObject(content);
     if (!parsed || typeof parsed.title !== "string") {
@@ -261,5 +229,7 @@ export async function POST(req: NextRequest) {
       },
       { status: 504 }
     );
+  } finally {
+    access.release();
   }
 }

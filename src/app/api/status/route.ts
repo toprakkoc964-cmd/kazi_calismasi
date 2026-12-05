@@ -1,18 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkAndRecordIp } from "@/lib/ip-guard";
+import { getAiConfig } from "@/lib/ai-client";
 
 export async function GET(req: NextRequest) {
-  const apiKey = process.env.AI_API_KEY?.trim();
-  const baseUrl = (process.env.AI_BASE_URL || "https://api.deploy.com/api/v1").trim();
-  const model = (process.env.AI_MODEL || "gpt-4o-mini").trim();
-
+  const { isConfigured: hasKey, baseUrl, model } = getAiConfig();
   const guard = await checkAndRecordIp(req);
 
-  const isConfigured =
-    !guard.locked &&
-    Boolean(apiKey) &&
-    apiKey !== "your-api-key-here" &&
-    apiKey!.length > 6;
+  const isConfigured = !guard.locked && hasKey;
 
   let providerHost = "deploy.com";
   try {
